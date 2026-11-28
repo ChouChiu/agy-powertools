@@ -2578,13 +2578,12 @@ test('native-ui retries applyOptions after transient boot failure and re-applies
   ctx.__agyPowertools.dispose();
 });
 
-test('management Page keeps header and tabs sticky on scroll, toggles scrolled border, and resets scroll on tab switch', () => {
+test('management Page scrolls within its tab viewport, keeps its header fixed, and resets scroll on tab switch', () => {
   const panelsCode = readFileSync(new URL('../lib/native-panels.js', import.meta.url), 'utf8');
   const styles = [];
   const states = [];
   const refs = [];
   const effects = [];
-  const resizeObservers = [];
   let stateIdx = 0;
   let refIdx = 0;
   const React = {
@@ -2605,22 +2604,10 @@ test('management Page keeps header and tabs sticky on scroll, toggles scrolled b
     useSyncExternalStore: (_, getSnap) => getSnap()
   };
   const wrapTag = name => ({ children, ...p }) => React.createElement(name, p, ...(Array.isArray(children) ? children : [children]));
-  let wrapHeight = 66.4;
   const ctx = vm.createContext({
     React,
     Intl,
     URL,
-    ResizeObserver: class MockResizeObserver {
-      constructor(cb) {
-        this.cb = cb;
-        this.observed = [];
-        this.disconnected = false;
-        resizeObservers.push(this);
-      }
-      observe(el) { this.observed.push(el); }
-      disconnect() { this.disconnected = true; }
-      trigger() { this.cb([{ target: this.observed[0] }], this); }
-    },
     document: {
       createElement: tag => ({ tagName: tag, dataset: {}, textContent: '', remove() {} }),
       head: { append: node => styles.push(node) }
@@ -2666,14 +2653,14 @@ test('management Page keeps header and tabs sticky on scroll, toggles scrolled b
 
   assert.equal(styles.length, 1);
   const css = styles[0].textContent;
-  assert.match(css, /\.pt-header-wrap\{[^}]*position:sticky;top:0;z-index:20;/);
+  assert.match(css, /\.pt-header-wrap\{[^}]*position:relative;z-index:20;/);
   assert.match(css, /\.pt-header-wrap\[data-scrolled\]\{border-bottom-color:var\(--border\)\}/);
   assert.match(css, /\.pt-page\[data-sticky-filter=true\] \.pt-header-wrap\[data-scrolled\]\{border-bottom-color:transparent\}/);
-  assert.match(css, /\.pt-page \.pt-filter-bar\{[^}]*position:sticky;top:calc\(var\(--pt-header-h,66px\) - 1px\);z-index:19;[^}]*backdrop-filter:blur\(8px\);/);
+  assert.match(css, /\.pt-page \.pt-filter-bar\{[^}]*position:sticky;top:0;z-index:19;[^}]*backdrop-filter:blur\(8px\);/);
   assert.match(css, /\.pt-page\[data-sticky-filter=true\]\[data-scrolled\] \.pt-filter-bar\{border-bottom-color:var\(--border\)\}/);
   assert.doesNotMatch(css, /\[data-scrolled=true\]/);
-  assert.match(css, /\.pt-page\{[^}]*scroll-padding-top:76px;/);
-  assert.match(css, /\.pt-page\[data-sticky-filter=true\]\{scroll-padding-top:calc\(var\(--pt-header-h,66px\) \+ 64px\)\}/);
+  assert.match(css, /\.pt-page\{[^}]*grid-template-rows:auto minmax\(0,1fr\);overflow:clip;/);
+  assert.match(css, /\.pt-page\[data-sticky-filter=true\] \.pt-content\{scroll-padding-top:64px\}/);
   assert.doesNotMatch(css, /\.pt-qp[^{]*\.pt-filter-bar/);
 
   stateIdx = 0;
@@ -2690,19 +2677,17 @@ test('management Page keeps header and tabs sticky on scroll, toggles scrolled b
 
   const pageListeners = new Map();
   const pageAttrs = new Map();
-  const cssVars = new Map();
   const pageEl = {
-    scrollTop: 0,
-    style: {
-      setProperty: (k, v) => cssVars.set(k, v),
-      getPropertyValue: k => cssVars.get(k) || ''
-    },
     toggleAttribute: (name, force) => {
       if (force === undefined ? !pageAttrs.has(name) : force) pageAttrs.set(name, '');
       else pageAttrs.delete(name);
     },
     hasAttribute: name => pageAttrs.has(name),
-    getAttribute: name => pageAttrs.has(name) ? pageAttrs.get(name) : null,
+    getAttribute: name => pageAttrs.has(name) ? pageAttrs.get(name) : null
+  };
+  const contentEl = {
+    scrollTop: 0,
+    removeAttribute() {},
     addEventListener: (type, fn) => {
       if (!pageListeners.has(type)) pageListeners.set(type, []);
       pageListeners.get(type).push(fn);
@@ -2715,7 +2700,6 @@ test('management Page keeps header and tabs sticky on scroll, toggles scrolled b
   };
   const wrapAttrs = new Map();
   const headerWrapEl = {
-    getBoundingClientRect: () => ({ height: wrapHeight }),
     toggleAttribute: (name, force) => {
       if (force === undefined ? !wrapAttrs.has(name) : force) wrapAttrs.set(name, '');
       else wrapAttrs.delete(name);
@@ -2725,34 +2709,27 @@ test('management Page keeps header and tabs sticky on scroll, toggles scrolled b
   };
   tree.props.ref.current = pageEl;
   headerWrap.props.ref.current = headerWrapEl;
+  content.props.ref.current = contentEl;
 
   const cleanups = effects.map(e => e.fn()).filter(fn => typeof fn === 'function');
   assert.equal(pageListeners.get('scroll')?.length, 1);
-  assert.equal(resizeObservers.length, 1);
-  assert.deepEqual(resizeObservers[0].observed, [headerWrapEl]);
-  assert.equal(cssVars.get('--pt-header-h'), '66px');
   assert.equal(pageEl.hasAttribute('data-scrolled'), false);
   assert.equal(headerWrapEl.hasAttribute('data-scrolled'), false);
 
-  // ResizeObserver updates --pt-header-h when header wraps at narrow widths
-  wrapHeight = 104.2;
-  resizeObservers[0].trigger();
-  assert.equal(cssVars.get('--pt-header-h'), '104px');
-
-  pageEl.scrollTop = 48;
+  contentEl.scrollTop = 48;
   for (const fn of pageListeners.get('scroll')) fn();
   assert.equal(pageEl.hasAttribute('data-scrolled'), true);
   assert.equal(pageEl.getAttribute('data-scrolled'), '');
   assert.equal(headerWrapEl.hasAttribute('data-scrolled'), true);
   assert.equal(headerWrapEl.getAttribute('data-scrolled'), '');
 
-  pageEl.scrollTop = 2;
+  contentEl.scrollTop = 2;
   for (const fn of pageListeners.get('scroll')) fn();
   assert.equal(pageEl.hasAttribute('data-scrolled'), false);
   assert.equal(headerWrapEl.hasAttribute('data-scrolled'), false);
 
   // Switching tabs resets scrollTop and clears data-scrolled on both page and headerWrap
-  pageEl.scrollTop = 120;
+  contentEl.scrollTop = 120;
   for (const fn of pageListeners.get('scroll')) fn();
   assert.equal(pageEl.hasAttribute('data-scrolled'), true);
   assert.equal(headerWrapEl.hasAttribute('data-scrolled'), true);
@@ -2764,7 +2741,7 @@ test('management Page keeps header and tabs sticky on scroll, toggles scrolled b
   assert.ok(requestsBtn);
   requestsBtn.props.onClick();
   assert.equal(states[0], 'requests');
-  assert.equal(pageEl.scrollTop, 0);
+  assert.equal(contentEl.scrollTop, 0);
   assert.equal(pageEl.hasAttribute('data-scrolled'), false);
   assert.equal(headerWrapEl.hasAttribute('data-scrolled'), false);
 
@@ -2826,7 +2803,6 @@ test('management Page keeps header and tabs sticky on scroll, toggles scrolled b
 
   for (const cleanup of cleanups) cleanup();
   assert.equal(pageListeners.get('scroll')?.length, 0);
-  assert.equal(resizeObservers[0].disconnected, true);
   panels.dispose();
 });
 
@@ -5160,15 +5136,13 @@ test('duration carries >= 1h, tokens carry >= 1e9 to B and format zh 万/亿/萬
   p.context.__agyPowertools.dispose();
 });
 
-test('QuickPopover keeps full 940px width when space remains on the left and tracks anchor space across resizes', () => {
+test('QuickPopover tracks available width and preserves its content and width during dismissal', () => {
   const panelsCode = readFileSync(new URL('../lib/native-panels.js', import.meta.url), 'utf8');
   const styles = [];
   const states = [];
   const effects = [];
   const resizeObservers = [];
-  const rootProps = new Map();
   const winListeners = new Map();
-  let setPropCalls = 0;
   let stateIdx = 0;
   let quickEnabled = true;
 
@@ -5225,13 +5199,7 @@ test('QuickPopover keeps full 940px width when space remains on the left and tra
       createElement: tag => ({ tagName: tag, dataset: {}, textContent: '', remove() {} }),
       head: { append: node => styles.push(node) },
       body: { nodeName: 'BODY' },
-      documentElement: {
-        style: {
-          getPropertyValue: name => rootProps.get(name) || '',
-          setProperty: (name, value) => { setPropCalls++; rootProps.set(name, String(value)); },
-          removeProperty: name => { rootProps.delete(name); }
-        }
-      }
+      documentElement: {}
     },
     localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
     __agyDashboard: {
@@ -5273,86 +5241,87 @@ test('QuickPopover keeps full 940px width when space remains on the left and tra
   assert.doesNotMatch(css, /\.pt-qp-pop\{[^}]*64vw/);
   assert.match(css, /\.pt-qp-pop\{[^}]*width:min\(940px,var\(--pt-qp-max-w,calc\(100vw - 24px\)\)\)!important;max-width:calc\(100vw - 24px\)!important;/);
 
-  const renderAndRunEffects = () => {
+  const render = () => {
     stateIdx = 0;
     effects.length = 0;
     const tree = panels.QuickPopover();
     if (tree?.props?.ref) tree.props.ref(anchorEl);
+    return tree;
+  };
+  const renderAndRunEffects = () => {
+    const tree = render();
     const cleanups = effects.map(e => e.fn()).filter(fn => typeof fn === 'function');
     return { tree, cleanups };
   };
+  const popupOf = tree => tree.children[0].children[1];
+  const popupWidth = () => popupOf(render()).props.style['--pt-qp-max-w'];
 
   // Closed by default: no width variable or resize listener active
   let pass = renderAndRunEffects();
-  assert.equal(rootProps.has('--pt-qp-max-w'), false);
+  assert.equal(popupWidth(), undefined);
   assert.equal(winListeners.get('resize')?.size || 0, 0);
 
   // Opening at 1024px window keeps 971px available width so min(940px, 971px) stays at full 940px
   pass.tree.children[0].props.onOpenChange(true);
-  assert.equal(rootProps.get('--pt-qp-max-w'), '971px');
+  assert.equal(popupWidth(), '971px');
   for (const fn of pass.cleanups) fn();
   pass = renderAndRunEffects();
-  assert.equal(rootProps.get('--pt-qp-max-w'), '971px');
+  assert.equal(popupWidth(), '971px');
   assert.equal(winListeners.get('resize')?.size, 1);
 
-  // Redundant trigger at same dimensions avoids duplicate setProperty writes
-  const callsBeforeSameSize = setPropCalls;
+  // Re-observing the same geometry preserves the existing width
   resizeObservers.at(-1).trigger();
-  assert.equal(setPropCalls, callsBeforeSameSize);
+  assert.equal(popupWidth(), '971px');
 
   // Shrinking to 960px (half-screen) caps to 907px (rect.right - 12px left margin) rather than 64vw (614px)
   innerWidth = 960;
   anchorRect = { left: 891, right: 919, top: 38, bottom: 66, width: 28, height: 28 };
   for (const fn of winListeners.get('resize')) fn();
-  assert.equal(rootProps.get('--pt-qp-max-w'), '907px');
+  assert.equal(popupWidth(), '907px');
 
   // Expanding back to wide 1728px updates available width to 1674px (so min(940px, 1674px) returns to 940px)
   innerWidth = 1728;
   anchorRect = { left: 1658, right: 1686, top: 38, bottom: 66, width: 28, height: 28 };
   resizeObservers.at(-1).trigger();
-  assert.equal(rootProps.get('--pt-qp-max-w'), '1674px');
+  assert.equal(popupWidth(), '1674px');
 
   // Left-half anchor edge case prefers larger right-side space instead of collapsing against left margin
   innerWidth = 1000;
   anchorRect = { left: 20, right: 48, top: 38, bottom: 66, width: 28, height: 28 };
   resizeObservers.at(-1).trigger();
-  assert.equal(rootProps.get('--pt-qp-max-w'), '968px');
+  assert.equal(popupWidth(), '968px');
 
   // Disconnected or zero-size anchor skips overwriting
   anchorRect = { left: 0, right: 0, top: 0, bottom: 0, width: 0, height: 0 };
   resizeObservers.at(-1).trigger();
-  assert.equal(rootProps.get('--pt-qp-max-w'), '968px');
+  assert.equal(popupWidth(), '968px');
   anchorConnected = false;
   anchorRect = { left: 955, right: 983, top: 38, bottom: 66, width: 28, height: 28 };
   resizeObservers.at(-1).trigger();
-  assert.equal(rootProps.get('--pt-qp-max-w'), '968px');
+  assert.equal(popupWidth(), '968px');
 
-  // Closing cleans up --pt-qp-max-w, listeners, and observers
+  // The native primitive keeps the card visible until its exit animation ends
   anchorConnected = true;
   pass.tree.children[0].props.onOpenChange(false);
   for (const fn of pass.cleanups) fn();
   pass = renderAndRunEffects();
-  assert.equal(rootProps.has('--pt-qp-max-w'), false);
+  assert.equal(pass.tree.children[0].props.open, false);
+  assert.equal(popupWidth(), '968px');
+  assert.equal(popupOf(pass.tree).children[0].props.className, 'pt-qp');
   assert.equal(winListeners.get('resize')?.size || 0, 0);
   assert.equal(resizeObservers.every(ro => ro.disconnected), true);
 
-  // Disabling titlebarQuickPanel while open clears --pt-qp-max-w
+  // Reopening measures the current anchor before presenting the card
   pass.tree.children[0].props.onOpenChange(true);
   for (const fn of pass.cleanups) fn();
   pass = renderAndRunEffects();
-  assert.equal(rootProps.get('--pt-qp-max-w'), '971px');
+  assert.equal(popupWidth(), '971px');
   quickEnabled = false;
   for (const fn of pass.cleanups) fn();
   pass = renderAndRunEffects();
-  assert.equal(rootProps.has('--pt-qp-max-w'), false);
-
-  // Disposing panels while open also clears --pt-qp-max-w
-  quickEnabled = true;
-  for (const fn of pass.cleanups) fn();
-  pass = renderAndRunEffects();
-  assert.equal(rootProps.get('--pt-qp-max-w'), '971px');
+  assert.equal(pass.tree, null);
+  assert.equal(winListeners.get('resize')?.size || 0, 0);
   panels.dispose();
-  assert.equal(rootProps.has('--pt-qp-max-w'), false);
 });
 
 test('Issues #115/#116: muted & icon-only composer indicators (main + subagent), inline composer quota + 268px MD3 wavy popover, independent composerQuotaWindow, and monochrome halo', async () => {

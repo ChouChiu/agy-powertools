@@ -2656,11 +2656,11 @@ test('management Page scrolls within its tab viewport, keeps its header fixed, a
   assert.match(css, /\.pt-header-wrap\{[^}]*position:relative;z-index:20;/);
   assert.match(css, /\.pt-header-wrap\[data-scrolled\]\{border-bottom-color:var\(--border\)\}/);
   assert.match(css, /\.pt-page\[data-sticky-filter=true\] \.pt-header-wrap\[data-scrolled\]\{border-bottom-color:transparent\}/);
-  assert.match(css, /\.pt-page \.pt-filter-bar\{[^}]*position:sticky;top:0;z-index:19;[^}]*backdrop-filter:blur\(8px\);/);
+  assert.match(css, /\.pt-page \.pt-filter-bar\{position:sticky;top:0;z-index:19;background:var\(--background\);padding:16px 4px 12px;margin:0 -4px;/);
   assert.match(css, /\.pt-page\[data-sticky-filter=true\]\[data-scrolled\] \.pt-filter-bar\{border-bottom-color:var\(--border\)\}/);
   assert.doesNotMatch(css, /\[data-scrolled=true\]/);
   assert.match(css, /\.pt-page\{[^}]*grid-template-rows:auto minmax\(0,1fr\);overflow:clip;/);
-  assert.match(css, /\.pt-page\[data-sticky-filter=true\] \.pt-content\{scroll-padding-top:64px\}/);
+  assert.match(css, /\.pt-page\[data-sticky-filter=true\] \.pt-content\{padding-top:0;scroll-padding-top:64px\}/);
   assert.doesNotMatch(css, /\.pt-qp[^{]*\.pt-filter-bar/);
 
   stateIdx = 0;

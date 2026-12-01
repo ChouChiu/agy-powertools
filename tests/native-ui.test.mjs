@@ -7795,7 +7795,11 @@ test('MultiDeviceSyncSection skips loadSyncStatus while disabled, loads on deman
   assert.ok(findByTestId(ovTree, 'agy-overview-device-filter-all'));
   assert.ok(findByTestId(ovTree, 'agy-overview-device-filter-dev-1'));
   assert.ok(findByTestId(ovTree, 'agy-device-distribution'));
-  assert.ok(findByTestId(ovTree, 'agy-device-usage-donut'));
+  const deviceRing = findByTestId(ovTree, 'agy-device-usage-donut');
+  assert.ok(deviceRing);
+  const deviceSegment = deviceRing.children.find(node => node?.props?.['data-device'] === 'dev-2');
+  assert.equal(deviceSegment?.props?.strokeWidth, 12);
+  assert.match(deviceSegment.props['aria-label'], /PC-Boulot/);
   assert.ok(findByTestId(ovTree, 'agy-device-cost-donut'));
   const devLegend = findByTestId(ovTree, 'agy-device-distribution-legend');
   assert.ok(devLegend);
@@ -7820,6 +7824,13 @@ test('MultiDeviceSyncSection skips loadSyncStatus while disabled, loads on deman
   assert.equal(collectAllByTestId(reqTree, 'agy-request-device').length, 0);
   assert.match(collectText(findByTestId(reqTree, 'agy-requests-table')), /Gemini 4 Neon/);
   assert.doesNotMatch(collectText(findByTestId(reqTree, 'agy-requests-table')), /Gemini 4 Carbon/);
+
+  findByTestId(reqTree, 'agy-model-filter-Gemini 4 Carbon (High)').props.onClick();
+  reqTree = renderRequests();
+  findByTestId(reqTree, 'agy-events-clear-filter').props.onClick();
+  reqTree = renderRequests();
+  assert.equal(findByTestId(reqTree, 'agy-device-filter-all').props.selected, true);
+  assert.equal(collectAllByTestId(reqTree, 'agy-request-device').length, 2);
 
   panels.dispose();
 });
